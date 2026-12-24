@@ -35,6 +35,7 @@ footer{margin:36px 0 20px;color:var(--mut);font-size:12px}
 </style></head><body><main>
 <h1>Blender RL 训练状态 <span class="badge">GRPO · G=4</span></h1>
 <div class="mut" id="meta">加载中…</div>
+<div class="mut" id="cfgline" style="margin-top:2px"></div>
 <div class="banner" id="banner"></div>
 <div class="kpis">
 <div class="kpi"><span class="mut">训练状态</span><b id="kstate">–</b></div>
@@ -75,6 +76,8 @@ footer{margin:36px 0 20px;color:var(--mut);font-size:12px}
 
 <h2>运行日志 <span class="mut" id="logmeta"></span></h2>
 <pre id="logtail">–</pre>
+<div id="progsec" style="display:none"><h2>当前步 rollout 进度 <span class="mut" id="progmeta"></span></h2><pre id="prog"></pre></div>
+<div id="grposec" style="display:none"><h2>GRPO 日志 <span class="mut" id="grpometa"></span></h2><pre id="grpolog"></pre></div>
 
 <footer>数据由 <code>update_status.py</code> SSH 只读探测 server90 生成并推送 · 页面每 60s 自动拉取 data.json · <a href="https://github.com/brain-labbb/rl-training-status">GitHub repo</a></footer>
 </main>
@@ -141,8 +144,11 @@ function render(){
  const stateMap={running:['运行中','ok'],starting:['启动中 · 等待第一步','warn'],waiting:['等待第一步','warn'],stopped:['已停止','bad']};
  const st=stateMap[D.state]||['未知',''];
  $('kstate').textContent=st[0];$('kstate').className=st[1];
+ const prog=D.step_progress;
  const lastStep=latest?latest.step:null;
- $('kstep').textContent=lastStep!=null?(lastStep+(cfg.total_steps?' / '+cfg.total_steps:'')):(D.state==='waiting'||D.state==='starting'?'0':'–');
+ const shownStep=lastStep!=null?lastStep:(prog?prog.step:null);
+ $('kstep').textContent=shownStep!=null?(shownStep+(cfg.total_steps?' / '+cfg.total_steps:'')+(lastStep==null&&prog?'（进行中）':'')):(D.state==='waiting'||D.state==='starting'?'0':'–');
+ $('cfgline').textContent=cfg.total_steps?('计划 '+cfg.total_steps+' 步 × '+(cfg.scenes||'?')+' · G=4 · '+(cfg.turns||'?')+' 轮/轨迹'+(cfg.limit?' · limit '+cfg.limit:'')):'';
  const lastReward=latest?(latest.mean_reward!=null?latest.mean_reward:latest.mean):null;
  $('kreward').textContent=fmt(lastReward,4);$('kreward').className=lastReward!=null?'ok':'';
  let lastStd=null;
@@ -193,6 +199,12 @@ function render(){
  if(lg){$('logmeta').textContent=lg.path+' · '+(lg.size/1024).toFixed(1)+' KB · 更新于 '+ts(lg.mtime);
   $('logtail').textContent=lg.tail||'（日志为空 — 等待第一步输出）'}
  else{$('logmeta').textContent='';$('logtail').textContent='暂无日志'}
+ if(prog&&prog.lines&&prog.lines.length){$('progsec').style.display='';$('progmeta').textContent='step '+prog.step+' · 各轨迹最近 turn';
+  $('prog').textContent=prog.lines.map(l=>'g'+l.g+'  '+l.line+'   ('+ts(l.mtime)+')').join('\n')}
+ else $('progsec').style.display='none';
+ const gl=D.grpo_log;
+ if(gl){$('grposec').style.display='';$('grpometa').textContent=gl.path+' · 更新于 '+ts(gl.mtime);$('grpolog').textContent=gl.tail||'（空）'}
+ else $('grposec').style.display='none';
 }
 async function load(){
  try{const r=await fetch('data.json?t='+Date.now());D=await r.json();render()}

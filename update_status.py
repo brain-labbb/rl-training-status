@@ -213,6 +213,22 @@ for cand in (RLRUN / "run_rl.sh", ROOT / "rollout" / "run_rl.sh", ROOT / "run_rl
             if m:
                 cfg[k] = m.group(1).strip()
         break
+# 运行中的 launcher 命令行是权威配置：run_rl.sh <nsteps> <scene>
+for pr in procs:
+    m = re.search(r"run_rl\.sh\s+(\d+)\s+(\S+)", pr["cmd"])
+    if m:
+        cfg["total_steps"], cfg["scenes"] = m.group(1), m.group(2)
+    m2 = re.search(r"rollout\.py\s+\S+\s+\S+\s+\d+\s+(\d+)\s+(\d+)", pr["cmd"])
+    if m2:
+        cfg["turns"], cfg["limit"] = m2.group(1), m2.group(2)
+if "total_steps" not in cfg and "path" in cfg:
+    txt = Path(cfg["path"]).read_text(errors="replace")[:20000]
+    m = re.search(r"NSTEPS=\$\{1:-(\d+)\}", txt)
+    if m:
+        cfg["total_steps"] = m.group(1)
+    m = re.search(r"SCENE=\$\{2:-(\S+?)\}", txt)
+    if m:
+        cfg["scenes"] = m.group(1)
 out["run_cfg"] = cfg
 logp = ROOT / "logs" / "rl_run.log"
 if not logp.exists():
@@ -224,6 +240,30 @@ if logp and logp.exists():
     st = logp.stat()
     out["run_log"] = {"path": str(logp), "size": st.st_size, "mtime": st.st_mtime,
                       "tail": "\n".join(raw.splitlines()[-14:])}
+
+# ---- 当前步 rollout 进度 + GRPO 日志 ----
+try:
+    rlogs = list(RLRUN.glob("rollout_*_*.log"))
+    def sidx(f):
+        m = re.match(r"rollout_(\d+)_(\d+)\.log$", f.name)
+        return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+    if rlogs:
+        mx = max(sidx(f)[0] for f in rlogs)
+        lines = []
+        for f in sorted(rlogs, key=sidx):
+            if sidx(f)[0] != mx:
+                continue
+            tl = [l for l in f.read_text(errors="replace")[-3000:].splitlines() if l.strip()]
+            turn = next((l for l in reversed(tl) if l.startswith("turn ")), tl[-1] if tl else "")
+            lines.append({"g": sidx(f)[1], "line": turn[:140], "mtime": f.stat().st_mtime})
+        out["step_progress"] = {"step": mx, "lines": lines}
+except Exception:
+    pass
+gp = RLRUN / "grpo.log"
+if gp.exists():
+    raw = re.sub(r"\x1b\[[0-9;]*m", "", gp.read_text(errors="replace")[-2500:])
+    out["grpo_log"] = {"path": str(gp), "mtime": gp.stat().st_mtime,
+                       "tail": "\n".join(raw.splitlines()[-8:])}
 
 # ---- 磁盘 / 状态机 / runs ----
 try:
