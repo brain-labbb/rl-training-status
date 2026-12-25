@@ -22,7 +22,7 @@ import json, os, re, subprocess, time
 from pathlib import Path
 
 ROOT = Path("/workspace/rl_ppu")
-RLRUN = ROOT / "rlrun_v2"
+RLRUN = ROOT / "rlrun_v4"
 PPU_SMI = "/usr/local/PPU_SDK/ppu-smi/bin/ppu-smi"
 
 def sh(cmd, timeout=40):
@@ -80,11 +80,11 @@ for p in Path("/proc").glob("[0-9]*/cmdline"):
         if int(pid) == os.getpid():
             continue
         kind = None
-        if "run_rl.sh" in joined or "run_rl_v2.sh" in joined:
+        if re.search(r"run_rl(_v\d+)?\.sh", joined):
             kind = "run_rl"
         else:
             base = [a.rsplit("/", 1)[-1] for a in argv]
-            hit = next((b for b in base if b in ("rollout.py", "rollout_v2.py", "grpo.py")), None)
+            hit = next((b for b in base if b in ("grpo.py","grpo_v2.py") or re.match(r"rollout(_v\d+)?\.py$", b)), None)
             if hit:
                 try:
                     cwd = os.readlink("/proc/%s/cwd" % pid)
@@ -215,10 +215,10 @@ for cand in (RLRUN / "run_rl.sh", ROOT / "rollout" / "run_rl.sh", ROOT / "run_rl
         break
 # 运行中的 launcher 命令行是权威配置：run_rl.sh <nsteps> <scene>
 for pr in procs:
-    m = re.search(r"run_rl(?:_v2)?\.sh\s+(\d+)\s+(\S+)", pr["cmd"])
+    m = re.search(r"run_rl(?:_v\d+)?\.sh\s+(\d+)\s+(\S+)", pr["cmd"])
     if m:
         cfg["total_steps"], cfg["scenes"] = m.group(1), m.group(2)
-    m2 = re.search(r"rollout(?:_v2)?\.py\s+\S+\s+\S+\s+\d+\s+(\d+)\s+(\d+)", pr["cmd"])
+    m2 = re.search(r"rollout(?:_v\d+)?\.py\s+\S+\s+\S+\s+\d+\s+(\d+)\s+(\d+)", pr["cmd"])
     if m2:
         cfg["turns"], cfg["limit"] = m2.group(1), m2.group(2)
 if "total_steps" not in cfg and "path" in cfg:
