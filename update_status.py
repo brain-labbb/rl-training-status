@@ -102,34 +102,32 @@ for p in Path("/proc").glob("[0-9]*/cmdline"):
 out["procs"] = procs
 out["training_running"] = bool(procs)
 
-# ---- metrics.jsonl（reward 曲线数据源）----
+# ---- metrics.jsonl 聚合续训链 v2->v3->v4 成连续曲线 ----
+RUN_CHAIN = ["rlrun_v2", "rlrun_v3", "rlrun_v4"]
+points = []; gstep = 0
+for _run in RUN_CHAIN:
+    _mp = ROOT / _run / "metrics.jsonl"
+    if not _mp.exists():
+        continue
+    for line in _mp.read_text(errors="replace").splitlines():
+        try:
+            d = json.loads(line)
+        except Exception:
+            continue
+        if not isinstance(d, dict) or "step" not in d or "mean_reward" not in d:
+            continue
+        try:
+            _local = int(d["step"]); _mr = float(d["mean_reward"]); _rw = [float(x) for x in (d.get("rewards") or [])]
+        except Exception:
+            continue
+        gstep += 1
+        points.append({"step": gstep, "local_step": _local, "run": _run,
+                       "mean_reward": _mr, "rewards": _rw, "n": d.get("n", len(_rw)), "ts": d.get("ts")})
 metrics_path = RLRUN / "metrics.jsonl"
-if not metrics_path.exists():
-    cands = sorted(ROOT.glob("*/metrics.jsonl")) + sorted(ROOT.glob("*/*/metrics.jsonl"))
-    if cands:
-        metrics_path = cands[0]
-points = []
-if metrics_path.exists():
-    try:
-        for line in metrics_path.read_text(errors="replace").splitlines():
-            try:
-                d = json.loads(line)
-            except Exception:
-                continue
-            if not isinstance(d, dict) or "step" not in d or "mean_reward" not in d:
-                continue
-            try:
-                d["step"] = int(d["step"])
-                d["mean_reward"] = float(d["mean_reward"])
-                d["rewards"] = [float(x) for x in (d.get("rewards") or [])]
-            except Exception:
-                continue
-            points.append(d)
-    except Exception:
-        pass
 out["metrics_path"] = str(metrics_path)
 out["metrics_exists"] = metrics_path.exists()
 out["metrics_lines"] = len(points)
+out["run_chain"] = RUN_CHAIN
 
 # ---- rollout reward 明细（G=4 分组 + smoke 单次）----
 rolls = []
